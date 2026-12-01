@@ -1,0 +1,8 @@
+pandas>=2.2
+numpy
+requests
+openpyxl>=3.1.5      # World Bank and EEX .xlsx
+xlrd>=2.0            # EEX .xls files 2012-2019
+entsoe-py>=0.6       # ENTSO-E Transparency Platform
+holidays>=0.50
+earthengine-api      # GFS weather (only for: retrieve.py gfs)

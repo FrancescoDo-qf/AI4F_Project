@@ -16,9 +16,10 @@ venv/
 .DS_Store
 Thumbs.db
 
-# Data files
-/data/*
-!/data/.gitkeep
+# Data files (downloaded / derived: never committed; rebuild with CODE/retrieve.py)
+/DATA/raw/
+/DATA/interim/
+/DATA/processed/
 
 # Model checkpoints
 *.pt
