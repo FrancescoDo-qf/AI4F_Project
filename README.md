@@ -1,5 +1,21 @@
 # AI for Finance project: DE-LU day-ahead price forecasting with a merit-order network
 
+## Quick start: get the data and run the models (no download from the sources needed)
+
+The cleaned tables are shared as **data v1** (`AI4F_data_v1.zip`, 92 MB, downloaded on 3 Dec 2026,
+HSG account needed):
+https://universitaetstgallen-my.sharepoint.com/:f:/g/personal/josehector_talaverabejar_student_unisg_ch/IgAi1_k1ffKeQJHfLGJLYa6GAUCXouaF9eyiGP23_E6YfQU?e=ghLQjS
+
+1. Download and unzip `AI4F_data_v1.zip`. It contains a folder `interim` (on Windows, "Extract All" may put it
+   inside an extra folder `AI4F_data_v1`).
+2. Move the folder `interim` into this repository, so the files are in `DATA/interim/` (e.g. `DATA/interim/smard_hourly.csv.gz`).
+3. `pip install -r requirements.txt`
+4. Run `CODE/train_block_a.py` (as a script, or cell by cell with the repository root or `CODE/` as working directory).
+
+`README_DATA.txt` in the zip lists every file, its source, known gaps and SHA-256 checksums.
+Not in v1: the three ENTSO-E tables (need a token; planned for v2). To rebuild everything from the
+sources instead, see "Data retrieval" below.
+
 ## Data retrieval
 
 ```bash

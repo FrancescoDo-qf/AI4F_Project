@@ -5,9 +5,19 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-DATA_DIR = Path(r"C:\Users\frado\Desktop\Universita\HSG\III_SEMESTRE\AI_FOR_FINANCE\AI4F_Project\DATA") # INSERT YOUR PATH
-GFS_FILE = DATA_DIR / "synthetic_gfs_dayD.csv.gz"        # later: real GFS file
-TARGET_FILE = DATA_DIR / "synthetic_targets_A.csv.gz"    # later: SMARD + capacity file
+# Data: the tables in DATA/interim of this repository (download "data v1", see README).
+# Repository root = folder above CODE/. In interactive # %% cells __file__ may not
+# exist: then the working directory is used (CODE/ or the repository root).
+try:
+    ROOT = Path(__file__).resolve().parents[1]
+except NameError:
+    ROOT = Path.cwd().parent if Path.cwd().name == "CODE" else Path.cwd()
+DATA_DIR = ROOT / "DATA" / "interim"
+GFS_FILE = DATA_DIR / "gfs_dayD_full_20180930-20261127.csv.gz"   # weather forecasts (retrieval/gfs.py)
+SMARD_FILE = DATA_DIR / "smard_hourly.csv.gz"                   # actual generation, load forecast (MW)
+CAPACITY_FILE = DATA_DIR / "capacity_monthly.csv"               # installed capacity (GW, monthly)
+# (The synthetic test files of generate_synthetic_a.py are no longer read: Section 1
+# builds the same `targets` table from the real SMARD and capacity files.)
 
 REGIONS = ["DE_CE", "DE_CW", "DE_NE", "DE_NW", "DE_SE", 
            "DE_SW", "OFF_BALTIC", "OFF_NORTHSEA"]
@@ -38,8 +48,24 @@ weather.columns = [f"{var}_{region}" for var, region in weather.columns]
 shifted = [c for c in weather.columns if c.startswith(tuple(HOUR_ENDING))]
 weather[shifted] = weather[shifted].shift(-1, freq="h")
 
-# Target data
-targets = pd.read_csv(TARGET_FILE, parse_dates=["valid_utc"], index_col="valid_utc")
+# Target data: actual generation (SMARD, MW per hour) and installed capacity
+# (energy-charts, GW per month), in the same layout as the synthetic targets file.
+# Each hour gets the capacity of the PREVIOUS month (German local time): it is
+# known at the auction, the current month's value is not (no look-ahead).
+smard = pd.read_csv(SMARD_FILE, parse_dates=["timestamp_utc"], index_col="timestamp_utc")
+targets = pd.DataFrame({"gen_onshore_mw": smard["gen_wind_onshore"],
+                        "gen_offshore_mw": smard["gen_wind_offshore"],
+                        "gen_pv_mw": smard["gen_solar"],
+                        # not used by network A (later: residual load); its gaps drop no day
+                        "load_forecast_mw": smard["load_forecast"]})
+targets.index.name = "valid_utc"
+
+cap = pd.read_csv(CAPACITY_FILE, parse_dates=["month"], index_col="month")
+month = targets.index.tz_convert("Europe/Berlin").tz_localize(None).to_period("M").to_timestamp()
+prev_month = month - pd.DateOffset(months=1)
+for k, col in {"onshore": "cap_wind_onshore", "offshore": "cap_wind_offshore",
+               "pv": "cap_solar_ac"}.items():
+    targets[f"cap_{k}_mw"] = cap[col].reindex(prev_month).to_numpy() * 1000   # GW -> MW
 
 Y = pd.DataFrame({f"cf_{k}": targets[f"gen_{k}_mw"] / targets[f"cap_{k}_mw"] for k in TECH})
 capacity = targets[[f"cap_{k}_mw" for k in TECH]] / 1000
@@ -74,6 +100,7 @@ bad_days |= set(df.loc[df[x_cols + y_cols].isna().any(axis=1), "day"])
 df = df[~df["day"].isin(bad_days)].sort_index()
 
 print(f"Missing hours: {len(missing)} | days dropped: {len(bad_days)}")
+print("Dropped days:", sorted(d.strftime("%Y-%m-%d") for d in bad_days))
 print(f"Capacity factors outside [0, 1]: {int(((df[y_cols] < 0) | (df[y_cols] > 1)).sum().sum())}")
 
 
