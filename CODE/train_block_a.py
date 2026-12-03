@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-DATA_DIR = Path(PATH) # INSERT YOUR PATH
+DATA_DIR = Path(r"C:\Users\frado\Desktop\Universita\HSG\III_SEMESTRE\AI_FOR_FINANCE\AI4F_Project\DATA") # INSERT YOUR PATH
 GFS_FILE = DATA_DIR / "synthetic_gfs_dayD.csv.gz"        # later: real GFS file
 TARGET_FILE = DATA_DIR / "synthetic_targets_A.csv.gz"    # later: SMARD + capacity file
 
@@ -23,7 +23,6 @@ START, END = "2018-10-01", "2026-11-01"              # project period (END exclu
 VAL_YEARS = [2022, 2023, 2024]                       # expanding windows: train up to year-1, validate on year
 TEST_START = "2025-01-01"                            # test = Jan 2025 -> Oct 2026, used once at the end
 MAX_HOURS = 25                                       # longest local day (October DST change)
-
 
 
 # %%
@@ -58,7 +57,6 @@ X["doy_cos"] = np.cos(2 * np.pi * local.dayofyear / 365.25)
 x_cols, y_cols = list(X.columns), list(Y.columns)
 
 
-
 # %%
 #______________2. ONE TABLE, PROJECT PERIOD, COMPLETE DAYS ONLY______________
 df = X.join(Y, how="inner")
@@ -76,9 +74,7 @@ bad_days |= set(df.loc[df[x_cols + y_cols].isna().any(axis=1), "day"])
 df = df[~df["day"].isin(bad_days)].sort_index()
 
 print(f"Missing hours: {len(missing)} | days dropped: {len(bad_days)}")
-print(f"Capacity factors outside [0, 1]: {int(((df[y_cols] < 0) | 
-                                               (df[y_cols] > 1)).sum().sum())}")
-
+print(f"Capacity factors outside [0, 1]: {int(((df[y_cols] < 0) | (df[y_cols] > 1)).sum().sum())}")
 
 
 # %%
@@ -97,7 +93,6 @@ def to_daily(part, x_cols, y_cols):
     X[row, pos] = part[x_cols].to_numpy("float32")
     Y[row, pos] = part[y_cols].to_numpy("float32")
     mask[row, pos] = 1.0
-
     # Conv1d wants (days, variables, hours)
     return X.transpose(0, 2, 1), Y.transpose(0, 2, 1), mask
 
@@ -117,13 +112,11 @@ def make_window(df, year, x_cols):
     val[x_cols] = (val[x_cols] - mean) / std
     return train, val
 
-
 # Check the three validation windows
 for year in VAL_YEARS:
     train, val = make_window(df, year, x_cols)
     print(f"window {year}: train {train['day'].nunique()} days | "
           f"val {val['day'].nunique()} days")
-
 
 
 # %%
@@ -217,6 +210,7 @@ print("\nBaseline comparison:")
 print(comparison.round(5))
 
 
+
 # %%
 '''
 NETWORK A: TCN
@@ -235,7 +229,6 @@ from torch.utils.data import DataLoader, TensorDataset
 import torch.nn as nn
 import matplotlib.pyplot as plt
 
-
 ### Setup and seed
 # Use the GPU if there is one (for our data size the CPU should be enough
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -247,13 +240,11 @@ def set_seed(seed):
     np.random.seed(seed) 
     torch.manual_seed(seed)
 
-
 ### From DataFrames to tensors
 # Define function make_tensors: for one validation year, split and normalise (make_window), 
 # build the daily sequences (to_daily) and turn them into PyTorch tensors.
 # Training days go into a DataLoader that serves shuffled mini-batches;
 # the validation year stays as whole tensors, evaluated in one pass.
-
 def make_tensors(df, year, x_cols, y_cols, batch_size, seed):
     # Call function to split and normalise with training statistics only
     train, val = make_window(df, year, x_cols)
@@ -302,7 +293,6 @@ print("Target sums, tensor:", Y_val.sum(dim=(0, 2)).numpy().round(1))
 print("Target sums, table: ", y_table.round(1))
 
 
-
 # %%
 #__________________________ MODEL SPECIFICATION ______________________________
 
@@ -322,7 +312,6 @@ class TCN(nn.Module):
             self.hidden.append(nn.Conv1d(n_in, channels, kernel_size,
                                          dilation=d, padding="same"))
             n_in = channels
-
         self.dropout = nn.Dropout(dropout)
 
         # Output layer: for each hour, from the hidden channels to the
@@ -332,16 +321,13 @@ class TCN(nn.Module):
     def forward(self, x, mask):
         # mask (days, 25) -> (days, 1, 25), to multiply every channel
         m = mask.unsqueeze(1)
-
         # Padded hours are set to zero in the input and after each hidden
         # layer, so they never enter the computation of the real hours
         x = x * m
         for conv in self.hidden:
             x = torch.relu(conv(x)) * m
             x = self.dropout(x)
-
         return torch.sigmoid(self.output(x))
-
 
 
 ### Loss and validation metric
@@ -353,7 +339,6 @@ def masked_mae(pred, y, mask):
     error = (pred - y).abs() * m
     # Divide by the number of real values: real hours x 3 technologies
     return error.sum() / (m.sum() * y.shape[1])
-
 
 def mae_by_tech(pred, y, mask):
     m = mask.unsqueeze(1)
@@ -389,7 +374,6 @@ print(f"Largest change on real hours: {change:.1e}")
 print("MAE by technology:", mae_by_tech(pred, Y_val, m_val).round(4))
 
 
-
 # %%
 #______________________ TRAINING AND SANITY CHECKS ___________________________
 
@@ -397,7 +381,7 @@ print("MAE by technology:", mae_by_tech(pred, Y_val, m_val).round(4))
 # Weights are updated batch by batch; after each epoch the validation year decides 
 # which weights to keep and when to stop (to prevent overfitting)
 def train_model(model, loader, val_data, lr=1e-3, weight_decay=0.0,
-                max_epochs=150, patience=12):
+                max_epochs=200, patience=12):
     X_val, Y_val, m_val = val_data
 
     # AdamW = Adam with correct weight decay (identical if it is 0)
@@ -419,11 +403,9 @@ def train_model(model, loader, val_data, lr=1e-3, weight_decay=0.0,
             # update the weights
             optimizer.step()                
             batch_losses.append(loss.item())
-
         model.eval()                        
         with torch.no_grad():
             val_loss = masked_mae(model(X_val, m_val), Y_val, m_val).item()
-
         history["train"].append(np.mean(batch_losses))
         history["val"].append(val_loss)
 
@@ -454,7 +436,6 @@ def plot_history(history, best_epoch, title=""):
     plt.show()
 
 
-
 ### Validation on the three windows
 # Expanding windows as for the baselines: train up to year-1, validate on year (2022-2024), 
 # then average. To test a variant, pass only the setting that changes: model_args 
@@ -477,7 +458,6 @@ def run_windows(df, x_cols, y_cols, model_args={}, train_args={},
         with torch.no_grad():
             mae[i] = mae_by_tech(model(X_val, m_val), Y_val, m_val)
         best_epochs.append(best_epoch)       # used later for the refit
-        
         if plot:
             plot_history(history, best_epoch, title=f"Validation {year}")
     return mae, best_epochs
@@ -497,7 +477,6 @@ print(f"Best epochs: {tcn_epochs}")
 
 # %%
 ### SANITY CHECKS
-
 # 1. Small-sample overfitting
 # Train and evaluate on the same 8 days to check whether the
 # network can memorise a small sample without regularisation.
@@ -541,19 +520,136 @@ print(f"Std MAE:  {seed_mae.std(ddof=1):.5f}")
 
 
 # %%
-#_______________________HYPERPARAMETER-TUNING AND FORECAST_____________________________
+#______________________ TUNING AND FORECAST __________________________________
+### Hyperparameter tuning
+# Joint optimisation with Optuna rather than manual tuning to account for interactions 
+# between hyperparameters. Configurations are evaluated by average val MAE across the usual windows.
+import optuna
+
+N_TRIALS = 3           # few (e.g. 3) on synthetic data, just to test
+# Turn one set of hyperparameters into the arguments of TCN and
+# train_model (used for every trial and for the final configuration)
+def to_args(p):
+    model_args = {"dilations": (1, 2)[:p["depth"]],
+                  "channels": p["channels"], "dropout": p["dropout"]}
+    train_args = {"lr": p["lr"], "weight_decay": p["weight_decay"]}
+    return model_args, train_args
+
+# Sample hyperparameters and evaluate them using run_windows, minimising the 
+# average MAE across the three validation windows.
+def objective(trial):
+    p = {"lr": trial.suggest_float("lr", 1e-4, 1e-2, log=True),
+         "depth": trial.suggest_int("depth", 1, 2),
+         "channels": trial.suggest_categorical("channels", [32, 64, 128]),
+         "dropout": trial.suggest_categorical("dropout", [0.0, 0.1, 0.2]),
+         "weight_decay": trial.suggest_categorical("weight_decay",
+                                                   [0.0, 1e-2])}
+
+    # The widest network is only tried with dropout (avoid ovefitting)
+    if p["channels"] == 128 and p["dropout"] == 0:
+        raise optuna.TrialPruned()
+    mae, epochs = run_windows(df, x_cols, y_cols, *to_args(p), plot=False)
+    trial.set_user_attr("best_epochs", epochs)       # for the refit
+    trial.set_user_attr("mae_by_tech", mae.mean(axis=0).round(5).tolist())
+    return mae.mean()
+
+# Seeded sampler: the same trials are proposed at every run.
+# The initial network is evaluated first, as a reference.
+study = optuna.create_study(direction="minimize",
+                            sampler=optuna.samplers.TPESampler(seed=SEED))
+study.enqueue_trial({"lr": 1e-3, "depth": 2, "channels": 32,
+                     "dropout": 0.0, "weight_decay": 0.0})
+study.optimize(objective, n_trials=N_TRIALS)
+
+# %%
+# Results: all trials sorted by MAE, then the selected configuration
+trials = study.trials_dataframe(attrs=("number", "value", "params",
+                                       "user_attrs", "state"))
+print(trials.sort_values("value").round(5).to_string(index=False))
+# Selected configuration and its best epochs (needed for the final refit)
+final_model, final_train = to_args(study.best_params)
+final_epochs = study.best_trial.user_attrs["best_epochs"]
+print(f"\nBest MAE {study.best_value:.5f} | {study.best_params} | "
+      f"best epochs {final_epochs}")
+
+# Best MAE found as the search goes on
+optuna.visualization.matplotlib.plot_optimization_history(study)
+plt.show()
+
+# %%
+# Robustness: the selected configuration with three seeds
+# (curves plotted for the first one)
+final_mae = [run_windows(df, x_cols, y_cols, final_model, final_train,
+                         seed=s, plot=(s == SEED))[0].mean()
+             for s in [SEED, 1, 2]]
+print(f"Selected configuration: MAE {np.mean(final_mae):.5f} "
+      f"± {np.std(final_mae, ddof=1):.5f} over 3 seeds")
+
+# %%
+# Optional Ablation: same configuration and seed without the time window
+# The idea is to check if the temporal convolution is needed
+# (kernel 1 = hourly MLP)
+mlp_mae, _ = run_windows(df, x_cols, y_cols,
+                         {**final_model, "kernel_size": 1}, final_train,
+                         plot=False)
+print(f"Seed {SEED}: TCN {final_mae[0]:.5f} | MLP {mlp_mae.mean():.5f}")
 
 
+# %%
+### Final refit
+# Refit on the entire pre-test period using the selected hyperparameters
+# and the median best epoch across validation windows.
+train = df[df["day"] < TEST_START].copy()
+test = df[df["day"] >= TEST_START].copy()
+mean, std = train[x_cols].mean(), train[x_cols].std().replace(0, 1)
+train[x_cols] = (train[x_cols] - mean) / std
+test[x_cols] = (test[x_cols] - mean) / std
+
+X_tr, Y_tr, m_tr = map(torch.tensor, to_daily(train, x_cols, y_cols))
+X_te, Y_te, m_te = map(torch.tensor, to_daily(test, x_cols, y_cols))
+
+set_seed(SEED)
+loader = DataLoader(TensorDataset(X_tr, Y_tr, m_tr),
+                    batch_size=BATCH_SIZE, shuffle=True,
+                    generator=torch.Generator().manual_seed(SEED))
+
+n_epochs = int(np.median(final_epochs))
+final_net = TCN(len(x_cols), len(y_cols), **final_model)
+optimizer = torch.optim.AdamW(final_net.parameters(), **final_train)
+
+final_net.train()
+for epoch in range(n_epochs):
+    for X_b, Y_b, m_b in loader:
+        optimizer.zero_grad()
+        loss = masked_mae(final_net(X_b, m_b), Y_b, m_b)
+        loss.backward()
+        optimizer.step()
+print(f"Refit: {n_epochs} epochs on {len(X_tr)} days")
 
 
+# %%
+### Test evaluation of the TCN and the baselines
+final_net.eval()
+with torch.no_grad():
+    tcn_pred = final_net(X_te, m_te).transpose(1, 2)[m_te == 1].numpy()
 
+# Refit the baselines on the same training period
+ridge = Ridge(alpha=best_alpha).fit(train[x_cols], train[y_cols])
+preds = {"Seasonal mean": seasonal_mean(train, test, y_cols),
+        "Ridge": ridge.predict(test[x_cols]).clip(0, 1),
+        "TCN": tcn_pred}
 
+# Capacity factor MAE by technology
+test_results = pd.DataFrame({
+    name: mean_absolute_error(test[y_cols], p, multioutput="raw_values")
+    for name, p in preds.items()}, index=y_cols)
 
+test_results.loc["Overall MAE"] = test_results.mean()
+print(test_results.round(5))
 
+# MAE of aggregate renewable generation in MW
+cap_mw = df.loc[test.index, [f"cap_{k}_gw" for k in TECH]].to_numpy() * 1000
 
-
-
-
-
-
-
+for name, p in preds.items():
+    error_mw = ((p - test[y_cols].to_numpy()) * cap_mw).sum(axis=1)
+    print(f"{name}: {np.abs(error_mw).mean():,.0f} MW")
