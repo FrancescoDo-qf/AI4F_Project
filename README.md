@@ -41,3 +41,20 @@ What each input may be used for (anti-leakage lags) is listed in `CODE/retrieval
 (`AVAILABILITY`); the dataset builder applies them.
 
 Known data issues are documented at the top of each module; `quality.py` checks them on every run.
+
+## Model datasets
+
+```bash
+python CODE/build_dataset.py      # after retrieve.py and retrieve.py gfs; ~20 s
+```
+
+| File in `DATA/processed/` (not committed) | Content |
+|---|---|
+| `block_a_targets.csv.gz` | Block A labels: hourly generation and previous-month capacity (MW), onshore / offshore / PV. `TARGET_FILE` of `CODE/train_block_a.py`; its `GFS_FILE` is `DATA/interim/gfs_dayD_full_*.csv.gz` |
+| `dataset_hourly.csv.gz` | one row per delivery hour (1 Oct 2018 – 31 Oct 2026): target price and every input with its availability lag already applied, labels, benchmark-only columns, flags `ok_A` / `ok_B` (complete day for that block) |
+| `dataset_columns.csv` | group, source and availability rule of every column |
+| `build_report.txt` | what was filled, corrected and dropped, days kept per block |
+
+Block A keeps 2018 (it does not use the load forecast); Block B loses Oct–Dec 2018, where the TSO load
+forecast is missing in both SMARD and ENTSO-E. Use only the current GFS file: an older export had
+radiation and precipitation one hour late.
