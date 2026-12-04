@@ -1,26 +1,60 @@
-# AI for Finance project: DE-LU day-ahead price forecasting with a merit-order network
+# Forecasting German Day-Ahead Electricity Prices with a Two-Stage Merit-Order Network
 
-## Data retrieval
+Forecasts of the 24 hourly day-ahead electricity prices of the German–Luxembourg bidding zone (DE-LU)
+for the next day, using only information available before the auction closes (12:00 CET on the day
+before delivery). The model follows the merit order: Network A turns weather forecasts into wind and
+solar output; subtracted from the TSO load forecast, this gives the residual load, from which Network B
+reads the price of every hour on a supply curve that rises with the residual load. Both networks are
+trained together.
+
+## Repository
+
+| Path | Content |
+|---|---|
+| `CODE/retrieve.py`, `CODE/retrieval/` | Download of every data source and conversion into tidy tables |
+| `CODE/build_dataset.py` | Joins the tables into one model table, each input lagged to the time it is known |
+| `CODE/training_model.py` | Model, benchmarks, tuning, test evaluation and diagnostics |
+| `DATA/` | Data, not stored in the repository (see [Data](#data)) |
+| `.env.example` | Template for the API keys needed to download the data |
+| `requirements.txt` | Python packages and versions |
+
+## Installation
+
+Python 3.12. The code runs on a CPU; no GPU is needed.
 
 ```bash
-pip install -r requirements.txt   # use the same Python for every command (e.g. anaconda)
-cp .env.example .env              # fill in ENTSOE_API_TOKEN (and GEE_PROJECT for weather)
-python CODE/retrieve.py --list    # available sources
-python CODE/retrieve.py           # download everything (resumes) + coverage + quality report
-python CODE/retrieve.py quality   # only re-run the data-quality checks
-python CODE/retrieve.py gfs       # GFS weather (~1 h): needs GEE_PROJECT + `earthengine authenticate`
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+## Data
+
+The data files are not stored in the repository. They are downloaded from the sources and joined into
+the model table `DATA/processed/dataset_hourly.csv.gz`, which is the file the model reads. Downloading
+requires an ENTSO-E API token and a Google Earth Engine project.
+
+```bash
+cp .env.example .env               # fill in ENTSOE_API_TOKEN and GEE_PROJECT
+earthengine authenticate           # once; opens the browser
+python CODE/retrieve.py --list     # available sources
+python CODE/retrieve.py            # all default sources (resumes) + coverage and quality reports
+python CODE/retrieve.py gfs        # GFS weather forecasts (slowest step, up to about an hour)
+python CODE/retrieve.py quality    # only re-run the data-quality checks
+python CODE/build_dataset.py       # model tables in DATA/processed/ (under a minute)
 ```
 
 `GEE_PROJECT` is the **project ID** of a Google Cloud project registered for Earth Engine
-(https://code.earthengine.google.com/register, free for noncommercial use), not an API key.
+(https://code.earthengine.google.com/register, free for non-commercial use), not an API key.
 ENTSO-E is slow and sometimes drops connections: re-running resumes from the cached years.
 
 | Folder | Content |
 |---|---|
-| `DATA/raw/` | files exactly as downloaded, never edited (not committed) |
-| `DATA/interim/` | one tidy table per source: hourly tables indexed by `timestamp_utc` (hour start, UTC), daily/monthly tables by date; nothing filled (not committed) |
-| `DATA/interim/coverage_report.txt` | rows, period, missing values and longest gap per column |
-| `DATA/interim/quality_report.txt` | OK / INFO / WARN per check over the sample 1 Oct 2018 – 31 Oct 2026: gaps, frozen values, physical ranges, identities, anti-leakage of GFS runs |
+| `DATA/raw/` | Files exactly as downloaded, never edited |
+| `DATA/interim/` | One tidy table per source: hourly tables indexed by `timestamp_utc` (hour start, UTC), daily and monthly tables by date; nothing filled |
+| `DATA/interim/coverage_report.txt` | Rows, period, missing values and longest gap per column |
+| `DATA/interim/quality_report.txt` | OK / INFO / WARN per check over 1 Oct 2018 – 31 Oct 2026: gaps, frozen values, physical ranges, identities, timing of the GFS runs |
+| `DATA/processed/` | Model tables written by `build_dataset.py` |
 
 | Source | Module | Interim table | Frequency |
 |---|---|---|---|
@@ -37,24 +71,64 @@ ENTSO-E is slow and sometimes drops connections: re-running resumes from the cac
 | Holidays (population-weighted), bridge days, DST, 15-min regime | `calendar_features.py` | `calendar_daily.csv` | daily |
 | GFS 00 UTC run of D-1, 15 regions (Google Earth Engine) | `gfs.py` | `gfs_dayD_<period>.csv.gz` | hourly |
 
-What each input may be used for (anti-leakage lags) is listed in `CODE/retrieval/config.py`
-(`AVAILABILITY`); the dataset builder applies them.
+Each source's terms of use apply; credit the providers when reusing the data.
 
-Known data issues are documented at the top of each module; `quality.py` checks them on every run.
+The delay at which each input is known before the auction is set in `CODE/retrieval/config.py`
+(`AVAILABILITY`). `build_dataset.py` applies these delays and stops if an input would be more recent than
+allowed. Known data issues are documented at the top of each module and checked by `quality.py`.
 
-## Model datasets
+### Model tables (`DATA/processed/`)
 
-```bash
-python CODE/build_dataset.py      # after retrieve.py and retrieve.py gfs; ~20 s
-```
-
-| File in `DATA/processed/` (not committed) | Content |
+| File | Content |
 |---|---|
-| `block_a_targets.csv.gz` | Block A labels: hourly generation and previous-month capacity (MW), onshore / offshore / PV. `TARGET_FILE` of `CODE/train_block_a.py`; its `GFS_FILE` is `DATA/interim/gfs_dayD_full_*.csv.gz` |
-| `dataset_hourly.csv.gz` | one row per delivery hour (1 Oct 2018 – 31 Oct 2026): target price and every input with its availability lag already applied, labels, benchmark-only columns, flags `ok_A` / `ok_B` (complete day for that block) |
-| `dataset_columns.csv` | group, source and availability rule of every column |
-| `build_report.txt` | what was filled, corrected and dropped, days kept per block |
+| `dataset_hourly.csv.gz` | One row per delivery hour (1 Oct 2018 – 31 Oct 2026): target price, every input with its delay applied, Network A targets, benchmark-only columns, flags `ok_A` / `ok_B` (day complete for that network) |
+| `dataset_columns.csv` | Group, source and timing rule of every column |
+| `build_report.txt` | What was filled, corrected and dropped; days kept per network |
+| `block_a_targets.csv.gz` | Network A targets only: hourly generation and previous-month capacity (MW), onshore wind, offshore wind, solar |
 
-Block A keeps 2018 (it does not use the load forecast); Block B loses Oct–Dec 2018, where the TSO load
-forecast is missing in both SMARD and ENTSO-E. Use only the current GFS file: an older export had
-radiation and precipitation one hour late.
+`training_model.py` does not use the `ok_A` / `ok_B` flags; it applies its own completeness rule
+(see [Running the model](#running-the-model)) and prints the days it keeps per year.
+
+## Running the model
+
+The model reads `DATA/processed/dataset_hourly.csv.gz` (see [Data](#data)). Run
+`CODE/training_model.py` cell by cell (`# %%` cells, e.g. in VS Code or Jupyter), with the repository or
+`CODE/` as working directory. It also runs as a script (`python CODE/training_model.py`); each plot
+window then pauses the run until it is closed.
+
+| Sections | What they do |
+|---|---|
+| Settings, 1–3 | Load the model table; keep the days on which every input, the target and the past prices used are complete (the same days for all models); cut them into daily sequences |
+| 4 | Network A, Network B and the combined model (`C` in the code), with checks before training |
+| 6 | Joint loss, training with early stopping, sanity checks |
+| 8 | Training on the validation windows |
+| 9 | Benchmarks |
+| 10 | Hyperparameter tuning (Optuna) and a check over three random seeds |
+| 12–14 | Final refit, **test evaluation**, comparison with the benchmarks, diagnostics |
+
+Sections 12–14 use the test period: run them once, with the final settings.
+
+**Evaluation.** Expanding windows: train on all days before year *y* and validate on year *y*, for
+*y* = 2022, 2023, 2024. Inputs are standardised with statistics of the training part only. The test
+period, 1 January 2025 – 31 October 2026, is forecast after a refit on all earlier days, for the median
+of the best validation epochs. Metrics: mean absolute error (MAE) in EUR/MWh and MAE relative to the
+naive benchmark.
+
+**Benchmarks.** Naive forecast (same hour of the previous day from Tuesday to Friday, of the previous
+week on Monday, Saturday and Sunday); an adapted LEAR (one lasso regression per hour on past price
+profiles, the load forecast, wind and solar indicators, fuel and CO₂ prices and the calendar, estimated
+once per training window); a generic TCN with the same inputs as the model but no supply curve; and the
+model trained without the wind and solar term of the loss (validation years only).
+
+**Main settings** (top of the script):
+
+| Setting | Controls |
+|---|---|
+| `START`, `END` | Delivery days used (`END` excluded) |
+| `VAL_YEARS`, `TEST_START` | Validation years and start of the test period |
+| `USE_PRICE_LAGS` | Whether Network B also receives the prices of the same hour on D-1, D-2, D-3 and D-7 |
+| `N_TRIALS` | Number of Optuna trials |
+| `SEED` | Random seed |
+
+**Output:** tables of errors for the validation years and the test period, plots, and the trained model
+in `DATA/network_C.pt`.
