@@ -1,0 +1,172 @@
+column,group,source,rule
+day_D,meta,derived,deterministic (local German time)
+hour_local,meta,derived,deterministic (local German time)
+hour_index,meta,derived,deterministic (local German time)
+hours_in_day,meta,derived,deterministic (local German time)
+day_of_year,meta,derived,deterministic (local German time)
+price_DE_LU,target,SMARD 4169,"TARGET: day-ahead price of hour h of D, EUR/MWh"
+gen_onshore_mw,label_A,SMARD gen_wind_onshore,Block A LABEL (actual generation of D): never an input
+gen_offshore_mw,label_A,SMARD gen_wind_offshore,Block A LABEL (actual generation of D): never an input
+gen_pv_mw,label_A,SMARD gen_solar,Block A LABEL (actual generation of D): never an input
+eval_load_actual_mw,evaluation,SMARD load_actual,"actual of D: evaluation only, never an input"
+eval_residual_load_actual_mw,evaluation,SMARD residual_load_actual,"actual of D: evaluation only, never an input"
+bench_tso_onshore_mw,benchmark,SMARD wind_onshore_forecast,TSO day-ahead forecast of D: legal deadline after the auction -> comparison variant only
+bench_tso_offshore_mw,benchmark,SMARD wind_offshore_forecast,TSO day-ahead forecast of D: legal deadline after the auction -> comparison variant only
+bench_tso_pv_mw,benchmark,SMARD solar_forecast,TSO day-ahead forecast of D: legal deadline after the auction -> comparison variant only
+load_forecast_mw,input_AB,"SMARD 411, gaps from ENTSO-E 6.1.B DE-LU",day D (published before the auction); residual load = this - predicted wind - predicted PV
+load_forecast_filled,flag,derived,True where the ENTSO-E value was used
+temp_c_DE_CE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+u10_DE_CE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+v10_DE_CE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_DE_CE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_cubed_DE_CE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+radiation_wm2_DE_CE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+cloud_pct_DE_CE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+precip_mm_DE_CE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_mm_DE_CE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_on_panels_mm_DE_CE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+temp_c_DE_CW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+u10_DE_CW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+v10_DE_CW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_DE_CW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_cubed_DE_CW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+radiation_wm2_DE_CW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+cloud_pct_DE_CW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+precip_mm_DE_CW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_mm_DE_CW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_on_panels_mm_DE_CW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+temp_c_DE_NE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+u10_DE_NE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+v10_DE_NE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_DE_NE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_cubed_DE_NE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+radiation_wm2_DE_NE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+cloud_pct_DE_NE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+precip_mm_DE_NE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_mm_DE_NE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_on_panels_mm_DE_NE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+temp_c_DE_NW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+u10_DE_NW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+v10_DE_NW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_DE_NW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_cubed_DE_NW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+radiation_wm2_DE_NW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+cloud_pct_DE_NW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+precip_mm_DE_NW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_mm_DE_NW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_on_panels_mm_DE_NW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+temp_c_DE_SE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+u10_DE_SE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+v10_DE_SE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_DE_SE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_cubed_DE_SE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+radiation_wm2_DE_SE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+cloud_pct_DE_SE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+precip_mm_DE_SE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_mm_DE_SE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_on_panels_mm_DE_SE,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+temp_c_DE_SW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+u10_DE_SW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+v10_DE_SW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_DE_SW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_cubed_DE_SW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+radiation_wm2_DE_SW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+cloud_pct_DE_SW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+precip_mm_DE_SW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_mm_DE_SW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_on_panels_mm_DE_SW,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+temp_c_OFF_BALTIC,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+u10_OFF_BALTIC,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+v10_OFF_BALTIC,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_OFF_BALTIC,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_cubed_OFF_BALTIC,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+radiation_wm2_OFF_BALTIC,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+cloud_pct_OFF_BALTIC,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+precip_mm_OFF_BALTIC,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_mm_OFF_BALTIC,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_on_panels_mm_OFF_BALTIC,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+temp_c_OFF_NORTHSEA,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+u10_OFF_NORTHSEA,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+v10_OFF_NORTHSEA,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_OFF_NORTHSEA,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+ws10_cubed_OFF_NORTHSEA,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+radiation_wm2_OFF_NORTHSEA,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+cloud_pct_OFF_NORTHSEA,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+precip_mm_OFF_NORTHSEA,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_mm_OFF_NORTHSEA,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+snow_on_panels_mm_OFF_NORTHSEA,input_A,GFS 0.25 deg via Earth Engine (gfs.py),"00 UTC run of D-1, hour h of D"
+cap_onshore_mw,input_A,energy-charts monthly cap_wind_onshore,"previous month, MW (also the label denominator)"
+cap_offshore_mw,input_A,energy-charts monthly cap_wind_offshore,"previous month, MW (also the label denominator)"
+cap_pv_mw,input_A,energy-charts monthly cap_solar_ac,"previous month, MW (also the label denominator)"
+cap_de_nuclear_gw,input_B,energy-charts yearly (DE),"previous calendar year, GW"
+cap_de_lignite_gw,input_B,energy-charts yearly (DE),"previous calendar year, GW"
+cap_de_hard_coal_gw,input_B,energy-charts yearly (DE),"previous calendar year, GW"
+cap_de_gas_gw,input_B,energy-charts yearly (DE),"previous calendar year, GW"
+cap_de_oil_gw,input_B,energy-charts yearly (DE),"previous calendar year, GW"
+cap_de_hydro_gw,input_B,energy-charts yearly (DE),"previous calendar year, GW"
+cap_de_hydro_pumped_storage_gw,input_B,energy-charts yearly (DE),"previous calendar year, GW"
+ttf_eur_mwh,input_B,Yahoo TTF=F close,last settlement dated <= D-2 (NaN closes skipped)
+ttf_date,trace,derived,"date of the TTF value used, days before D"
+ttf_age_days,trace,derived,"date of the TTF value used, days before D"
+eua_eur_t,input_B,EEX EUA primary auctions,last auction dated <= D-2 (carried over year-end pauses)
+eua_date,trace,derived,"date of the EUA value used, days before D"
+eua_age_days,trace,derived,"date of the EUA value used, days before D"
+coal_aus_usd_t,input_B,World Bank Pink Sheet (monthly),month m usable from the 5th of m+1 (decision on D-1)
+coal_saf_usd_t,input_B,World Bank Pink Sheet (monthly),month m usable from the 5th of m+1 (decision on D-1)
+coal_month,trace,derived,month of the coal value used
+fr_nuclear_d2_mw,input_B,ENTSO-E 16.1.B/C FR nuclear,mean over local day D-2 (>= 20 hours)
+wind_idx_AT,input_B_foreign,capacity_yearly x GFS,"wind capacity (on+offshore, previous year, GW) x ws10_cubed of D: an indicator, not MW"
+pv_idx_AT,input_B_foreign,capacity_yearly x GFS,"PV capacity (previous year, GW) x radiation of D: an indicator, not MW"
+temp_AT,input_B_foreign,GFS,temperature of hour h of D
+load_fc_AT_mw,optional_B,ENTSO-E 6.1.B,neighbour's day-ahead load forecast of D (optional input)
+wind_idx_BE,input_B_foreign,capacity_yearly x GFS,"wind capacity (on+offshore, previous year, GW) x ws10_cubed of D: an indicator, not MW"
+pv_idx_BE,input_B_foreign,capacity_yearly x GFS,"PV capacity (previous year, GW) x radiation of D: an indicator, not MW"
+temp_BE,input_B_foreign,GFS,temperature of hour h of D
+load_fc_BE_mw,optional_B,ENTSO-E 6.1.B,neighbour's day-ahead load forecast of D (optional input)
+wind_idx_CZ,input_B_foreign,capacity_yearly x GFS,"wind capacity (on+offshore, previous year, GW) x ws10_cubed of D: an indicator, not MW"
+pv_idx_CZ,input_B_foreign,capacity_yearly x GFS,"PV capacity (previous year, GW) x radiation of D: an indicator, not MW"
+temp_CZ,input_B_foreign,GFS,temperature of hour h of D
+load_fc_CZ_mw,optional_B,ENTSO-E 6.1.B,neighbour's day-ahead load forecast of D (optional input)
+wind_idx_DK,input_B_foreign,capacity_yearly x GFS,"wind capacity (on+offshore, previous year, GW) x ws10_cubed of D: an indicator, not MW"
+pv_idx_DK,input_B_foreign,capacity_yearly x GFS,"PV capacity (previous year, GW) x radiation of D: an indicator, not MW"
+temp_DK,input_B_foreign,GFS,temperature of hour h of D
+load_fc_DK_mw,optional_B,ENTSO-E 6.1.B,neighbour's day-ahead load forecast of D (optional input)
+wind_idx_FR,input_B_foreign,capacity_yearly x GFS,"wind capacity (on+offshore, previous year, GW) x ws10_cubed of D: an indicator, not MW"
+pv_idx_FR,input_B_foreign,capacity_yearly x GFS,"PV capacity (previous year, GW) x radiation of D: an indicator, not MW"
+temp_FR,input_B_foreign,GFS,temperature of hour h of D
+load_fc_FR_mw,optional_B,ENTSO-E 6.1.B,neighbour's day-ahead load forecast of D (optional input)
+wind_idx_NL,input_B_foreign,capacity_yearly x GFS,"wind capacity (on+offshore, previous year, GW) x ws10_cubed of D: an indicator, not MW"
+pv_idx_NL,input_B_foreign,capacity_yearly x GFS,"PV capacity (previous year, GW) x radiation of D: an indicator, not MW"
+temp_NL,input_B_foreign,GFS,temperature of hour h of D
+load_fc_NL_mw,optional_B,ENTSO-E 6.1.B,neighbour's day-ahead load forecast of D (optional input)
+wind_idx_PL,input_B_foreign,capacity_yearly x GFS,"wind capacity (on+offshore, previous year, GW) x ws10_cubed of D: an indicator, not MW"
+pv_idx_PL,input_B_foreign,capacity_yearly x GFS,"PV capacity (previous year, GW) x radiation of D: an indicator, not MW"
+temp_PL,input_B_foreign,GFS,temperature of hour h of D
+load_fc_PL_mw,optional_B,ENTSO-E 6.1.B,neighbour's day-ahead load forecast of D (optional input)
+weekday,input_AB,calendar_features.py,"deterministic, day D"
+is_weekend,input_AB,calendar_features.py,"deterministic, day D"
+holiday_national,input_AB,calendar_features.py,"deterministic, day D"
+holiday_share_pop,input_AB,calendar_features.py,"deterministic, day D"
+bridge_day,input_AB,calendar_features.py,"deterministic, day D"
+christmas_period,input_AB,calendar_features.py,"deterministic, day D"
+quarter_hour_regime,input_AB,calendar_features.py,"deterministic, day D"
+price_DE_LU_lag1,benchmark,SMARD,price of the same local hour on D-1 (benchmarks only)
+price_DE_LU_lag2,benchmark,SMARD,price of the same local hour on D-2 (benchmarks only)
+price_DE_LU_lag3,benchmark,SMARD,price of the same local hour on D-3 (benchmarks only)
+price_DE_LU_lag7,benchmark,SMARD,price of the same local hour on D-7 (benchmarks only)
+price_BE_lag1,benchmark,SMARD,same local hour on D-1 (benchmarks only)
+price_DK1_lag1,benchmark,SMARD,same local hour on D-1 (benchmarks only)
+price_DK2_lag1,benchmark,SMARD,same local hour on D-1 (benchmarks only)
+price_FR_lag1,benchmark,SMARD,same local hour on D-1 (benchmarks only)
+price_NL_lag1,benchmark,SMARD,same local hour on D-1 (benchmarks only)
+price_AT_lag1,benchmark,SMARD,same local hour on D-1 (benchmarks only)
+price_PL_258_lag1,benchmark,SMARD,same local hour on D-1 (benchmarks only)
+price_CZ_lag1,benchmark,SMARD,same local hour on D-1 (benchmarks only)
+price_CH_lag1,benchmark,SMARD,same local hour on D-1 (benchmarks only)
+price_NO2_lag1,benchmark,SMARD,same local hour on D-1 (benchmarks only)
+gen_lignite_lag2,optional_B,SMARD / energy-charts,same local hour on D-2 (optional lagged feature)
+gen_hard_coal_lag2,optional_B,SMARD / energy-charts,same local hour on D-2 (optional lagged feature)
+gen_gas_lag2,optional_B,SMARD / energy-charts,same local hour on D-2 (optional lagged feature)
+exch_sum_lag2,optional_B,SMARD / energy-charts,same local hour on D-2 (optional lagged feature)
+ok_A,flag,derived,day has every Block A input and label in all hours
+ok_B,flag,derived,"day has every Block A + B input, load forecast and the target in all hours"
