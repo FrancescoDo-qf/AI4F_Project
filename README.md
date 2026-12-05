@@ -101,24 +101,33 @@ window then pauses the run until it is closed.
 | Settings, 1–3 | Load the model table; keep the days on which every input, the target and the past prices used are complete (the same days for all models); cut them into daily sequences |
 | 4 | Network A, Network B and the combined model (`C` in the code), with checks before training |
 | 6 | Joint loss, training with early stopping, sanity checks |
-| 8 | Training on the validation windows |
+| 8 | Validation years: number of epochs chosen on the previous year, then refits (see Evaluation) |
 | 9 | Benchmarks |
-| 10 | Hyperparameter tuning (Optuna) and a check over three random seeds |
-| 12–14 | Final refit, **test evaluation**, comparison with the benchmarks, diagnostics |
+| 10 | Hyperparameter tuning (Optuna) and a check over three random seeds (the tuning seed's result is reused, the other two are recomputed) |
+| 12–14 | Refits over the test period, **test evaluation**, comparison with the benchmarks, diagnostics (forecasts with observed wind and solar, Network A vs the TSO forecast, learned supply curves) |
 
 Sections 12–14 use the test period: run them once, with the final settings.
 
-**Evaluation.** Expanding windows: train on all days before year *y* and validate on year *y*, for
-*y* = 2022, 2023, 2024. Inputs are standardised with statistics of the training part only. The test
-period, 1 January 2025 – 31 October 2026, is forecast after a refit on all earlier days, for the median
-of the best validation epochs. Metrics: mean absolute error (MAE) in EUR/MWh and MAE relative to the
-naive benchmark.
+**Evaluation.** Every forecast uses only data from before the period it forecasts. For each validation
+year *y* = 2022, 2023, 2024:
+
+1. Number of epochs: a model trained on all days before year *y*−1 is early-stopped on year *y*−1, so the
+   year being scored never chooses a checkpoint.
+2. Refits: the year is cut into blocks of `REFIT_MONTHS` months; each block is forecast by a new model,
+   trained from scratch on all days before the block for that number of epochs.
+
+The test period, 1 January 2025 – 31 October 2026, follows the same rule, with 2024 choosing the number
+of epochs. Inputs, supply-curve knots and loss scales use statistics of each training set only. Metrics:
+mean absolute error (MAE) in EUR/MWh and MAE relative to the naive benchmark; all models are scored on
+exactly the same hours. The learning curves shown in section 8 are those of the fit that chooses the
+number of epochs.
 
 **Benchmarks.** Naive forecast (same hour of the previous day from Tuesday to Friday, of the previous
 week on Monday, Saturday and Sunday); an adapted LEAR (one lasso regression per hour on past price
-profiles, the load forecast, wind and solar indicators, fuel and CO₂ prices and the calendar, estimated
-once per training window); a generic TCN with the same inputs as the model but no supply curve; and the
-model trained without the wind and solar term of the loss (validation years only).
+profiles, the load forecast, wind and solar indicators, fuel and CO₂ prices and the calendar); a generic
+TCN with the same inputs as the model but no supply curve; and the model trained without the wind and
+solar term of the loss. All benchmarks follow the same refit schedule and epoch rule as the model, on
+the validation years and the test period.
 
 **Main settings** (top of the script):
 
@@ -127,8 +136,10 @@ model trained without the wind and solar term of the loss (validation years only
 | `START`, `END` | Delivery days used (`END` excluded) |
 | `VAL_YEARS`, `TEST_START` | Validation years and start of the test period |
 | `USE_PRICE_LAGS` | Whether Network B also receives the prices of the same hour on D-1, D-2, D-3 and D-7 |
+| `LEVEL` | Level of the supply curve: `"skip"` = training mean + a learned linear term of the Network B inputs (default), `"anchor"` = previous day's average price, `"mean"` = training mean |
+| `REFIT_MONTHS` | Refit frequency in months: 1, 2, 3 or 12 (yearly), for the model and all benchmarks |
 | `N_TRIALS` | Number of Optuna trials |
 | `SEED` | Random seed |
 
 **Output:** tables of errors for the validation years and the test period, plots, and the trained model
-in `DATA/network_C.pt`.
+in `DATA/network_C.pt` (the first refit of the test period, trained on all days before 2025).
