@@ -39,7 +39,6 @@ A_COLS = ([f"{v}_{r}" for r in REGIONS for v in WEATHER]
 
 B_COLS = (
     ["ttf_eur_mwh", "eua_eur_t", "coal_aus_usd_t", "coal_saf_usd_t"]
-    + [f"cap_de_{t}_gw" for t in CONV]
     + ["fr_nuclear_d2_mw"]
     + [f"{x}_{c}" for c in NEIGHBOURS for x in ["wind_idx", "pv_idx", "temp"]]
     + CALENDAR
@@ -54,8 +53,20 @@ USE_PRICE_LAGS = True
 if USE_PRICE_LAGS:
     B_COLS += [f"price_DE_LU_lag{k}" for k in LAGS]
 
+# Level of the curve (its price at the middle knot), around which the MLP learns the deviation:
+#   "skip"   training mean + a linear term of the B inputs (past prices, fuels, calendar...), learned
+#   "anchor" yesterday's average price (biased in 2024, -4 EUR/MWh in validation)
+#   "mean"   training mean only
+LEVEL = "skip"
+if LEVEL == "anchor" and not USE_PRICE_LAGS:
+    LEVEL = "mean"            # the anchor is a past price: off when past prices are off
+
+# Refit frequency in months: 1, 2, 3 or 12 (= yearly). Each model is trained on all days before its
+# cutoff and forecasts the next REFIT_MONTHS months. Same schedule for C and all benchmarks.
+REFIT_MONTHS = 3
+
 # Physical quantities, never normalised: they build the residual load
-PHYS_COLS = ["load_gw"] + [f"cap_{k}_phys" for k in TECH]
+PHYS_COLS = ["load_gw"] + [f"cap_{k}_phys" for k in TECH] + ["anchor"]
 CF_COLS = [f"cf_{k}" for k in TECH]       # labels of A
 PRICE = "price_DE_LU"                     # target of C
 
@@ -86,12 +97,17 @@ for d in range(7):
 df = pd.concat([df, pd.DataFrame(new)], axis=1).copy()
 df[CALENDAR] = df[CALENDAR].astype(float)
 
+# Data v1 has no ENTSO-E tables: B inputs empty in every hour are left
+# out (and listed), so the script also runs unchanged once v2 arrives
+empty = [c for c in B_COLS if df[c].isna().all()]
+B_COLS = [c for c in B_COLS if c not in empty]
+print("B inputs missing from the data, left out:", empty)
+
 
 # %%
 #__________________ 2. PROJECT PERIOD, COMPLETE DAYS ONLY ___________________
 
 ### Daily price profiles
-
 # Reshape hourly prices into daily profiles with 24 local hours.
 # DST: average the repeated autumn hour and interpolate the missing spring hour.
 prof = df.pivot_table(index="day_D", columns="hour_local", values=PRICE, aggfunc="mean")
@@ -107,12 +123,38 @@ prof.loc[~full.reindex(prof.index, fill_value=False)] = np.nan
 # Create a continuous daily index so that lagged profiles can be retrieved by calendar distance
 prof = prof.reindex(pd.date_range(prof.index[0], prof.index[-1]))
 P, day0 = prof.to_numpy(), prof.index[0]
+# Yesterday's average price (EUR/MWh): anchor of the curve level.
+# The first days have no D-1 and are dropped by lags_ok anyway
+pos = (df["day_D"] - day0).dt.days.to_numpy()
+df["anchor"] = P[np.maximum(pos - 1, 0)].mean(axis=1)
+
+# Same-hour price lags rebuilt from these profiles. The builder's lag columns are empty at 02:00
+# on the days after the spring clock change (that hour does not exist on the DST day), which dropped
+# 4 days per year; the profiles interpolate that hour, as for the naive benchmark and LEAR.
+hl = df["hour_local"].to_numpy()
+for k in LAGS:
+    df[f"price_DE_LU_lag{k}"] = P[np.maximum(pos - k, 0), hl]
 
 # Identify days for which all four historical price profiles are available.
 # Shifting the availability indicator by k days checks the profile of D-k.
 ok = pd.Series(~np.isnan(P).any(axis=1), index=prof.index)
 lags_ok = pd.Series(np.logical_and.reduce(
     [ok.shift(k, fill_value=False) for k in LAGS]), index=prof.index)
+
+### Historical price retrieval
+# Retrieve the price of the same local hour k calendar days earlier. 
+def lag_price(part, k):
+    pos = (part["day_D"] - day0).dt.days.to_numpy() - k
+    return P[pos, part["hour_local"].to_numpy()]
+
+
+### Naive (Lago et al., 2021)
+# Persistence benchmark accounting for weekly seasonality: use D-1 from Tuesday to Friday 
+# and D-7 on Monday and weekends, when the previous day's consumption and price profiles may differ.
+def naive(part):
+    weekly = part["weekday"].isin([0, 5, 6]).to_numpy()
+    return np.where(weekly, lag_price(part, 7), lag_price(part, 1))
+
 
 ### Complete days
 # Restrict the dataset to the project period and preserve chronological order.
@@ -276,8 +318,9 @@ class TCN(nn.Module):
 # Slopes >= 0: the price never falls when the residual load rises (imposed monotonicity).
 class MeritOrder(nn.Module):
     def __init__(self, n_inputs, knots, price_mean, price_scale,
-                 hidden=32, n_layers=2, dropout=0.1):
+                 hidden=32, n_layers=2, dropout=0.1, level=None):
         super().__init__()
+        self.level = level or LEVEL                 # see settings
         # Constants, saved as buffers: part of the model, never trained
         width = float(knots[-1] - knots[0]) / (len(knots) - 1)
         assert (np.diff(knots) > 0).all(), "knots must be increasing"
@@ -297,12 +340,25 @@ class MeritOrder(nn.Module):
         layers.append(nn.Conv1d(n_in, len(knots) + 2, kernel_size=1))
         self.mlp = nn.Sequential(*layers)
 
-    def curve(self, x):
-        # The MLP works near 0: outputs are rescaled to EUR/MWh
+        # Linear path from the B inputs to the level, started at zero (= training mean)
+        if self.level == "skip":
+            self.skip = nn.Conv1d(n_inputs, 1, kernel_size=1)
+            nn.init.zeros_(self.skip.weight)
+            nn.init.zeros_(self.skip.bias)
+
+    def curve(self, x, anchor=None):
+        # Level around yesterday's average price if given, else around the
+        # training mean: the MLP only learns the deviation from it
         out = self.mlp(x)
-        level = self.price_mean + self.price_scale * out[:, :1]
+        if self.level == "anchor" and anchor is not None:
+            base = anchor                                   # D-1 mean price
+        elif self.level == "skip":
+            base = self.price_mean + self.price_scale * self.skip(x)
+        else:
+            base = self.price_mean
+        level = base + self.price_scale * out[:, :1]
         slopes = self.price_scale / self.width * F.softplus(out[:, 1:])
-        return level, slopes            # EUR/MWh, EUR/MWh per GW
+        return level, slopes
 
     def segments(self, r):
         # Part of r in each segment: below the first knot (<= 0), inside
@@ -314,9 +370,8 @@ class MeritOrder(nn.Module):
         above = torch.clamp(r - k[:, -1:], min=0)
         return torch.cat([below, inside, above], dim=1)
 
-    def forward(self, x, res):
-        level, slopes = self.curve(x)
-        # Price at the middle knot + climb (or descent) from there to res
+    def forward(self, x, res, anchor=None):
+        level, slopes = self.curve(x, anchor)
         mid = self.knots[:, self.mid:self.mid + 1]
         steps = self.segments(res) - self.segments(mid)
         return level + (slopes * steps).sum(dim=1, keepdim=True)
@@ -340,9 +395,10 @@ class MeritOrderNet(nn.Module):
     def forward(self, xa, xb, phys, mask, cf=None):
         if cf is None:
             cf = self.a(xa, mask)
-        load, cap = phys[:, :1], phys[:, 1:]                # GW, raw
+        load, cap = phys[:, :1], phys[:, 1:4]                # GW, raw
         res = load - (cf * cap).sum(dim=1, keepdim=True)    # residual load
-        return self.b(xb, res), cf
+        anchor = phys[:, 4:5]                    # D-1 mean price, used if LEVEL = "anchor"
+        return self.b(xb, res, anchor), cf
 
 
 ### Masked MAE
@@ -545,7 +601,10 @@ def train_model(model, loader, val_data, info, lam=1.0, lr=1e-3,
 
 ### Training and validation curves
 # Monitor the two objectives separately to detect overfitting and potential trade-offs between price and renewable accuracy.
-def plot_history(history, best_epoch, title=""):
+def plot_history(history, best_epoch, title="", naive=None):
+    # With naive = (naive MAE on the training days, naive MAE on the validation days), the price
+    # panel shows MAE / naive MAE of the same days. In EUR/MWh the 2022 crisis (prices 4x the training
+    # years) looks like a huge train/validation gap; relative to the naive rule the two are comparable.
 
     fig, axes = plt.subplots(1, 2, figsize=(11, 4))
 
@@ -555,6 +614,10 @@ def plot_history(history, best_epoch, title=""):
     for ax, (key, label) in zip(axes, panels):
         train = history[f"{key}_train"]
         val = history[f"{key}_val"]
+        if key == "price" and naive is not None:
+            train = [v / naive[0] for v in train]
+            val = [v / naive[1] for v in val]
+            label = "Price MAE / naive MAE (same days)"
         epochs = range(1, len(val) + 1)
 
         if train:
@@ -569,8 +632,8 @@ def plot_history(history, best_epoch, title=""):
         ax.set_ylabel(label)
 
         # Log scale highlights relative improvements in MAE. Use a linear scale when errors include zero (oracle mode).
-        if min(train + val) > 0:
-            ax.set_yscale("log")
+        #if min(train + val) > 0:
+         #   ax.set_yscale("log")
         ax.legend()
     fig.suptitle(title)
     plt.tight_layout()
@@ -649,56 +712,131 @@ else:
 #___________________8. TRAINING ON THE VALIDATION WINDOWS____________________
 import time
 
-### Expanding windows
-# Train a new model for each validation year using all preceding years. Normalisation statistics, 
-# knots and loss scales are computed separately from each training set to prevent information leakage.
-# model_args and train_args allow architectural and training settings to be changed without modifying the function (e.g. during Optuna).
-def run_windows(df, years=VAL_YEARS, model_args=None, train_args=None,
-                seed=SEED, plot=True, model_cls=None):
-    rows, runs = [], {}
-    for year in years:
+### Expanding windows and refits
+# Every forecast of a period [start, end) uses only data before `start`, in two steps:
+#  1. Number of epochs: train on all days before the year preceding `start` and early-stop on that year
+#     (forecast 2024: train up to 2022, stop on 2023). The year being forecast never chooses a checkpoint.
+#  2. Refits: one model per block of REFIT_MONTHS months, trained from scratch on all days before the
+#     block for that number of epochs, forecasts the block.
+# Normalisation statistics, knots and loss scales are computed separately from each training set to prevent
+# information leakage. model_args and train_args allow architectural and training settings to be changed
+# without modifying the functions (e.g. during Optuna).
 
-        # Construct the expanding training set and its validation window.
-        loader, val_data, info = make_tensors(
-            df, f"{year}-01-01", f"{year + 1}-01-01", seed=seed)
+# Cutoffs every `months` months from `start`; the last block ends at `end`
+def refit_blocks(start, end, months=None):
+    months = months or REFIT_MONTHS
+    cuts = pd.date_range(start, end, freq=f"{months}MS", inclusive="left")
+    return [(cut, min(cut + pd.DateOffset(months=months), pd.Timestamp(end)))
+            for cut in cuts]
 
-        # Reset the seed to ensure consistent random initialisation.
-        # Each window is trained independently, without carrying over
-        # previously learned parameters.
+
+# Step 1: train on all days before the year preceding `start`, early stopping on that year
+def select_epochs(df, start, model_args=None, train_args=None, seed=SEED, model_cls=None):
+    holdout = pd.Timestamp(start) - pd.DateOffset(years=1)
+    loader, hold_data, info = make_tensors(df, holdout, start, seed=seed)
+    torch.manual_seed(seed)
+    model = (model_cls or MeritOrderNet)(len(A_COLS), len(B_COLS), info,
+                                         **(model_args or {}))
+    _, history, best_epoch = train_model(model, loader, hold_data, info,
+                                         **(train_args or {}))
+    return best_epoch, history
+
+
+# Step 2: one model per block, trained on all days before the block for a fixed number of epochs.
+# Returns the hourly forecasts and the models (the first is trained on all days before `start`).
+def refit(df, start, end, epochs, model_args=None, train_args=None,
+          seed=SEED, model_cls=None, months=None):
+    train_args = {k: v for k, v in (train_args or {}).items()
+                  if k not in ("eval_train", "max_epochs")}
+    parts, models = [], []
+    for cut, nxt in refit_blocks(start, end, months):
+        loader, data, info = make_tensors(df, cut, nxt, seed=seed)
+        xa, xb, phys, y_cf, y_p, m = data
         torch.manual_seed(seed)
         model = (model_cls or MeritOrderNet)(len(A_COLS), len(B_COLS), info,
                                              **(model_args or {}))
+        model, _, _ = train_model(model, loader, None, info,
+                                  max_epochs=epochs, **train_args)
+
+        # Ordinary and oracle forecasts (observed capacity factors) from the same weights
+        model.eval()
+        with torch.no_grad():
+            price, cf = model(xa, xb, phys, m)
+            price_oracle, _ = model(xa, xb, phys, m, cf=y_cf)
+        real = m == 1
+        part = df[(df["day_D"] >= cut) & (df["day_D"] < nxt)][
+            ["day_D", "hour_local", PRICE] + CF_COLS].copy()
+        part["pred"] = price[:, 0][real].numpy()
+        part["pred_oracle"] = price_oracle[:, 0][real].numpy()
+        for i, k in enumerate(TECH):
+            part[f"cf_{k}_pred"] = cf[:, i][real].numpy()
+        parts.append(part)
+        models.append(model)
+
+    # Exactly one forecast per eligible hour of [start, end)
+    pred = pd.concat(parts)
+    assert pred.index.equals(df.index[(df["day_D"] >= start) & (df["day_D"] < end)])
+    return pred, models
+
+
+# Price MAE (EUR/MWh) and capacity-factor MAE (all and by technology), pooled over all hours
+def scores(pred):
+    by_tech = np.array([(pred[f"cf_{k}_pred"] - pred[f"cf_{k}"]).abs().mean()
+                        for k in TECH])
+    return (pred["pred"] - pred[PRICE]).abs().mean(), by_tech.mean(), by_tech
+
+
+# Steps 1 and 2 for one forecast period
+def forecast(df, start, end, model_args=None, train_args=None,
+             seed=SEED, model_cls=None, months=None):
+    epochs, history = select_epochs(df, start, model_args, train_args, seed, model_cls)
+    pred, models = refit(df, start, end, epochs, model_args, train_args,
+                         seed, model_cls, months)
+    return pred, models, epochs, history
+
+
+# Forecast each validation year with the procedure above
+def run_windows(df, years=VAL_YEARS, model_args=None, train_args=None,
+                seed=SEED, plot=True, model_cls=None, months=None):
+    rows, runs = [], {}
+    for year in years:
 
         # Measure training time to assess the computational cost
         # of subsequent experiments and hyperparameter optimisation.
         start = time.perf_counter()
-        model, history, best_epoch = train_model(
-            model, loader, val_data, info, **(train_args or {}))
+        pred, _, epochs, history = forecast(
+            df, f"{year}-01-01", f"{year + 1}-01-01", model_args, train_args,
+            seed, model_cls, months)
 
-        # Evaluate the checkpoint selected by early stopping.
-        price_mae, cf_mae, by_tech = evaluate(model, val_data)
         # Record price accuracy and both aggregate and technology-
         # specific capacity-factor errors to assess the two modules.
+        price_mae, cf_mae, by_tech = scores(pred)
         rows.append({"year": year, "price_mae": price_mae,
                      "cf_mae": cf_mae,
                      **{f"cf_{k}": v for k, v in zip(TECH, by_tech)},
-                     "best_epoch": best_epoch,
+                     "best_epoch": epochs,
                      "minutes": (time.perf_counter() - start) / 60})
 
-        # Retain the trained model, learning curves and window-specific
-        # statistics for subsequent diagnostics without retraining.
-        runs[year] = (model, history, info)
+        # Retain the forecasts and learning curves for diagnostics without retraining.
+        runs[year] = (pred, history)
         if plot:
-            plot_history(history, best_epoch,
-                         title=f"Validation {year}")
+            # Learning curves of the annual fit that sets the epochs (trained before year - 1, early
+            # stopping on year - 1); price relative to the naive MAE of the same days
+            tr = df[df["day_D"] < f"{year - 1}-01-01"]
+            va = df[df["day_D"].dt.year == year - 1]
+            nv = (np.abs(naive(tr) - tr[PRICE].to_numpy()).mean(),
+                  np.abs(naive(va) - va[PRICE].to_numpy()).mean())
+            plot_history(history, epochs, naive=nv,
+                         title=f"Annual fit for {year}: trained before {year - 1}, "
+                               f"early stopping on {year - 1}")
     return pd.DataFrame(rows).set_index("year"), runs
-
 
 # %%
 ### First training: validation 2024 (check on a first window before the full training)
 # Assess convergence, forecasting accuracy and computational cost on a single window before training the remaining models.
 results, runs = run_windows(df, years=[2024])
 print(results.round(4).to_string())
+
 
 # %%
 ### Default configuration on the remaining validation windows
@@ -712,30 +850,26 @@ print(results.round(4).to_string())
 print("\nAverage over the windows:")
 print(results[["price_mae", "cf_mae"]].mean().round(4).to_string())
 
+# %%
+### Diagnostic: bias of C in one validation window, by month
+year = 2023
+v = runs[year][0].copy()
+v["err"] = v["pred"] - v[PRICE]
+print(v.groupby(v["day_D"].dt.month).agg(
+    price=(PRICE, "mean"), pred=("pred", "mean"), bias=("err", "mean"),
+    mae=("err", lambda e: e.abs().mean())).round(1).T.to_string())
 
 # %%
 #_______________________________ 9. BENCHMARKS ______________________________
 from sklearn.linear_model import LassoLarsIC
 from sklearn.preprocessing import StandardScaler
 
-### Historical price retrieval
-# Retrieve the price of the same local hour k calendar days earlier. 
-def lag_price(part, k):
-    pos = (part["day_D"] - day0).dt.days.to_numpy() - k
-    return P[pos, part["hour_local"].to_numpy()]
-
-
-### Naive (Lago et al., 2021)
-# Persistence benchmark accounting for weekly seasonality: use D-1 from Tuesday to Friday 
-# and D-7 on Monday and weekends, when the previous day's consumption and price profiles may differ.
-def naive(part):
-    weekly = part["weekday"].isin([0, 5, 6]).to_numpy()
-    return np.where(weekly, lag_price(part, 7), lag_price(part, 1))
+### Historical price retrieval and naive benchmark: defined in section 2
 
 
 ### Adapted LEAR (Lago et al., 2021)
 # Estimate a separate Lasso regression for each local hour, combining historical daily price profiles with exogenous market fundamentals.
-# Unlike original LEAR, the model estimated once per expanding window rather than recalibrated daily like our model.
+# Unlike original LEAR (recalibrated daily), it is re-estimated on the same schedule as C (lear_refit).
 # Regional weather variables used to construct renewable generation proxies.
 LAND = [f"ws10_cubed_{r}" for r in REGIONS[:6]]
 OFF = [f"ws10_cubed_{r}" for r in REGIONS[6:]]
@@ -791,6 +925,19 @@ def lear(df, cut, end):
         pred[va] = np.sinh(z) * mad + med
     return val, pred
 
+
+# LEAR on the same schedule as C: one estimation per block, on all days before the block
+def lear_refit(df, start, end, months=None):
+    parts = []
+    for cut, nxt in refit_blocks(start, end, months):
+        val, pred = lear(df, cut, nxt)
+        parts.append(val[["day_D", "hour_local", PRICE]].assign(pred=pred))
+
+    # Exactly one forecast per eligible hour of [start, end), as for C
+    pred = pd.concat(parts)
+    assert pred.index.equals(df.index[(df["day_D"] >= start) & (df["day_D"] < end)])
+    return pred
+
 ### Generic TCN: same inputs and training as C, no economic structure
 # (train with lam = 0). Reuses the TCN of module A with a linear output.
 class GenericTCN(TCN):
@@ -807,7 +954,8 @@ class GenericTCN(TCN):
         x = torch.cat([xa, xb, load], dim=1) * m
         for conv in self.hidden:
             x = self.dropout(torch.relu(conv(x)) * m)
-        price = self.price_mean + self.price_scale * self.output(x)
+        base = phys[:, 4:5] if LEVEL == "anchor" else self.price_mean
+        price = base + self.price_scale * self.output(x)
         return price, torch.zeros_like(xa[:, :3])   # no capacity factors
 
 
@@ -843,7 +991,7 @@ print(f"Average relative MAE of C: {rel_c.mean():.3f} "
 # %%
 #_________________________10. HYPERPARAMETER TUNING__________________________
 import optuna
-N_TRIALS = 3            # few on synthetic data (code test); 20-30 on real
+N_TRIALS = 12           # 10-15 (time per trial: see the validation runs above)
 
 ### Objective function
 # Minimise the average relative MAE, giving equal weight to each validation year.
@@ -880,18 +1028,18 @@ best = study.best_trial
 # Recover the selected configuration and its window-specific results.
 final_model_args, final_train_args = best.user_attrs["args"]
 final_results = pd.DataFrame(best.user_attrs["results"]).set_index("year")
-final_epochs = final_results["best_epoch"].tolist()      # for the refit
-print(f"Selected: {study.best_params} | epochs {final_epochs}")
+print(f"Selected: {study.best_params}")
 
 
 # %%
 ### Robustness: the selected configuration with 3 seeds
-# Reuse the original seed's result and test sensitivity to initialisation and batch order.
-seed_rel = [study.best_value] + [
+# All three recomputed with the same code path (study.best_value is not reused: it is the best of
+# all trials, so optimistic). Tests sensitivity to initialisation and batch order.
+seed_rel = [
     (run_windows(df, model_args=final_model_args,
                  train_args={**final_train_args, "eval_train": False},
                  seed=s, plot=False)[0]["price_mae"] / naive_mae).mean()
-    for s in [1, 2]]
+    for s in [SEED, 1, 2]]
 print(f"Relative MAE {np.mean(seed_rel):.3f} ± "
       f"{np.std(seed_rel, ddof=1):.3f} over 3 seeds "
       f"{np.round(seed_rel, 3).tolist()}")
@@ -900,54 +1048,54 @@ print(f"Relative MAE {np.mean(seed_rel):.3f} ± "
 
 # %%
 #___________________________12. FINAL REFIT AND TEST_________________________
-# Refit on all pre-test observations using the median best epoch from validation.
+# Same procedure as in validation: epochs chosen by early stopping on 2024 (training up to 2023), then
+# one refit per block of REFIT_MONTHS months from 2025-01-01, each trained on all days before its block.
 # The test set is not involved in parameter updates or checkpoint selection.
-loader, test_data, info = make_tensors(df, TEST_START, END)
-torch.manual_seed(SEED)
-final_net = MeritOrderNet(len(A_COLS), len(B_COLS), info, **final_model_args)
-final_net, _, _ = train_model(final_net, loader, None, info,
-                              max_epochs=int(np.median(final_epochs)),**final_train_args)
+test_pred, test_models, test_epochs, _ = forecast(
+    df, TEST_START, END, final_model_args, {**final_train_args, "eval_train": False})
+price_mae, cf_mae, by_tech = scores(test_pred)
+print(f"Test 2025-26: price MAE {price_mae:.2f} EUR/MWh | CF MAE "
+      f"{cf_mae:.4f} {dict(zip(TECH, by_tech.round(4)))} | epochs {test_epochs}")
 
-# Save the trained weights, architecture and preprocessing statistics.
+# Save the first refit (trained on all days before the test), its architecture and preprocessing statistics.
+final_net = test_models[0]
+loader, _, info = make_tensors(df, TEST_START, END)        # same training days as final_net
 torch.save({"weights": final_net.state_dict(), "info": info,
             "model_args": final_model_args}, ROOT / "DATA" / "network_C.pt")
-# Out-of-sample evaluation in original units.
-price_mae, cf_mae, by_tech = evaluate(final_net, test_data)
-print(f"Test 2025-26: price MAE {price_mae:.2f} EUR/MWh | CF MAE "
-      f"{cf_mae:.4f} {dict(zip(TECH, by_tech.round(4)))}")
 
 
 
 # %%
 #____________________________13. FINAL COMPARISON____________________________
-# Train the generic benchmark and the ablation using the selected configuration
+# Benchmarks with the selected configuration, on the same schedule and epoch rule as C.
+# All forecasts cover exactly the same hours (checked in refit and lear_refit).
 no_cf = {**final_train_args, "lam": 0.0, "eval_train": False}
 gen_res, _ = run_windows(df, model_cls=GenericTCN, plot=False,
                          model_args=final_model_args["a_args"], train_args=no_cf)
 lam0_res, _ = run_windows(df, model_args=final_model_args,
                           train_args=no_cf, plot=False)
-lear_val = [lear(df, f"{y}-01-01", f"{y + 1}-01-01") for y in VAL_YEARS]
+lear_val = [lear_refit(df, f"{y}-01-01", f"{y + 1}-01-01") for y in VAL_YEARS]
 # Reuse the validation results of the selected C configuration from Optuna.
 mae = pd.DataFrame({
     "Naive": naive_mae,
-    "LEAR": [np.abs(p - v[PRICE].to_numpy()).mean() for v, p in lear_val],
+    "LEAR": [(p["pred"] - p[PRICE]).abs().mean() for p in lear_val],
     "Generic TCN": gen_res["price_mae"],
     "C, lam = 0": lam0_res["price_mae"],
     "C": final_results["price_mae"]})
 
-# Test: models refitted on all days before 2025 (loader of block 12)
+# Test: same procedure as C in section 12
 test = df[df["day_D"] >= TEST_START]
 y = test[PRICE].to_numpy()
-torch.manual_seed(SEED)
-gen_net = GenericTCN(len(A_COLS), len(B_COLS), info,
-                     **final_model_args["a_args"])
-gen_net, _, _ = train_model(gen_net, loader, None, info,
-                            max_epochs=int(gen_res["best_epoch"].median()),
-                            **{**final_train_args, "lam": 0.0})
+gen_test = forecast(df, TEST_START, END, final_model_args["a_args"], no_cf,
+                    model_cls=GenericTCN)[0]
+lam0_test = forecast(df, TEST_START, END, final_model_args, no_cf)[0]
+lear_test = lear_refit(df, TEST_START, END)
 mae.loc["Test 2025-26"] = {
     "Naive": np.abs(naive(test) - y).mean(),
-    "LEAR": np.abs(lear(df, TEST_START, END)[1] - y).mean(),
-    "Generic TCN": evaluate(gen_net, test_data)[0], "C": price_mae}
+    "LEAR": (lear_test["pred"] - lear_test[PRICE]).abs().mean(),
+    "Generic TCN": scores(gen_test)[0],
+    "C, lam = 0": scores(lam0_test)[0],
+    "C": price_mae}
 
 ### Results and visualisation
 # Normalise errors by the naive MAE of each period; values below 1 indicate improvement.
@@ -968,14 +1116,14 @@ plt.show()
 
 # %%
 #_____________________________ 14. DIAGNOSTICS ______________________________
-### Oracle: replace predicted capacity factors with observed ones
-print(f"Price MAE: C {price_mae:.2f} | Oracle {evaluate(final_net, test_data, oracle=True)[0]:.2f} EUR/MWh")
+### Oracle: replace predicted capacity factors with observed ones (same refits, same hours)
+oracle_mae = (test_pred["pred_oracle"] - test_pred[PRICE]).abs().mean()
+print(f"Price MAE: C {price_mae:.2f} | Oracle {oracle_mae:.2f} EUR/MWh")
 
 ### Renewable generation: A vs TSO on common available hours
-xa, xb, phys, _, _, m = test_data
-with torch.no_grad():
-    gen_a = 1000 * (final_net.eval().a(xa, m) * phys[:, 1:]).sum(dim=1)[m == 1].numpy()
-test = df[(df["day_D"] >= TEST_START) & (df["day_D"] < END)]
+test = df.loc[test_pred.index]
+gen_a = 1000 * sum(test_pred[f"cf_{k}_pred"] * test[f"cap_{k}_phys"]
+                   for k in TECH).to_numpy()
 actual = test[[f"gen_{k}_mw" for k in TECH]].sum(axis=1).to_numpy()
 tso = test[[f"bench_tso_{k}_mw" for k in TECH]].sum(axis=1, min_count=len(TECH)).to_numpy()
 valid = np.isfinite(tso)
@@ -992,8 +1140,9 @@ dates = ["2021-06-16", "2022-08-24", "2024-06-19"]
 for row in train.loc[train["day_D"].isin(pd.to_datetime(dates)) & (train["hour_local"] == 18)].itertuples():
     i, h = np.searchsorted(days_tr, row.day_D.to_datetime64()), int(row.hour_index)
     with torch.no_grad():
-        curve = final_net.b(xb[i:i+1, :, h:h+1].expand(-1, -1, 181), grid)
-        res = phys[i, 0, h] - (final_net.a(xa[i:i+1], m[i:i+1])[0, :, h] * phys[i, 1:, h]).sum()
+        curve = final_net.b(xb[i:i+1, :, h:h+1].expand(-1, -1, 181), grid,
+                            phys[i:i+1, 4:5, h:h+1].expand(-1, -1, 181))
+        res = phys[i, 0, h] - (final_net.a(xa[i:i+1], m[i:i+1])[0, :, h] * phys[i, 1:4, h]).sum()
     line, = ax.plot(grid.flatten(), curve.flatten(), label=str(row.day_D)[:10])
     ax.scatter(res, y_p[i, 0, h], color=line.get_color())
 ax.set(xlabel="Residual load (GW)", ylabel="Price (EUR/MWh)", title="Learned merit-order curves")
