@@ -1,4 +1,4 @@
-"""Validation years 2022-2024 only (the test period is not touched), default configuration.
+"""Validation years 2022-2024 only (the test period is not touched), configuration selected by tuning.py.
 
     python CODE/report/validation.py <job> <months>
 
@@ -13,7 +13,7 @@ import json
 import sys
 import time
 
-from common import RESULTS, append, load, naive_mae
+from common import RESULTS, append, config, load, naive_mae
 
 job, months = sys.argv[1], int(sys.argv[2])
 THREADS = {"c": 2, "curves": 2, "gen_skip": 4}.get(job, 1)
@@ -21,7 +21,8 @@ g = load(THREADS)
 import torch
 nn = torch.nn
 np, df, PRICE, YEARS = g["np"], g["df"], g["PRICE"], g["VAL_YEARS"]
-no_cf = {"lam": 0.0, "eval_train": False}
+M, T = config()                                     # selected configuration (as final_model_args, final_train_args)
+no_cf = {**T, "lam": 0.0, "eval_train": False}
 
 
 class GenericTCNSkip(g["GenericTCN"]):
@@ -54,8 +55,8 @@ if job == "curves":
         for cut, nxt in g["refit_blocks"](f"{year}-01-01", f"{year + 1}-01-01", months):
             loader, data, info = g["make_tensors"](df, cut, nxt, seed=123)
             torch.manual_seed(123)
-            model = g["MeritOrderNet"](len(g["A_COLS"]), len(g["B_COLS"]), info)
-            _, hist, _ = g["train_model"](model, loader, data, info, max_epochs=n_ep, patience=None)
+            model = g["MeritOrderNet"](len(g["A_COLS"]), len(g["B_COLS"]), info, **M)
+            _, hist, _ = g["train_model"](model, loader, data, info, max_epochs=n_ep, patience=None, **T)
             w = float(data[5].sum())
             tr_d, va_d = df[df["day_D"] < cut], df[(df["day_D"] >= cut) & (df["day_D"] < nxt)]
             tr_c += w * np.array(hist["price_train"]) / naive_mae(g, tr_d)
@@ -73,12 +74,13 @@ if job == "lear":
         g["lear_refit"](df, f"{y}-01-01", f"{y + 1}-01-01", months))) for y in YEARS}
     epochs = {}
 else:
-    kw = {"c": dict(seed=123, train_args={"eval_train": False}),
-          "c_s1": dict(seed=1, train_args={"eval_train": False}),
-          "c_s2": dict(seed=2, train_args={"eval_train": False}),
-          "gen": dict(model_cls=g["GenericTCN"], train_args=no_cf),
-          "gen_skip": dict(model_cls=GenericTCNSkip, train_args=no_cf),
-          "lam0": dict(train_args=no_cf)}[job]
+    sel = {**T, "eval_train": False}
+    kw = {"c": dict(seed=123, model_args=M, train_args=sel),
+          "c_s1": dict(seed=1, model_args=M, train_args=sel),
+          "c_s2": dict(seed=2, model_args=M, train_args=sel),
+          "gen": dict(model_cls=g["GenericTCN"], model_args=M["a_args"], train_args=no_cf),
+          "gen_skip": dict(model_cls=GenericTCNSkip, model_args=M["a_args"], train_args=no_cf),
+          "lam0": dict(model_args=M, train_args=no_cf)}[job]
     res, _ = g["run_windows"](df, plot=False, months=months, **kw)
     mae = {str(y): float(res.loc[y, "price_mae"]) for y in YEARS}
     epochs = {str(y): int(res.loc[y, "best_epoch"]) for y in YEARS}

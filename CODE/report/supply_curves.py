@@ -6,7 +6,7 @@ fixed, and the point the model used (residual load from Network A, actual price)
 """
 import json
 
-from common import RESULTS, load
+from common import RESULTS, config, load
 
 DAYS = ["2021-06-16", "2022-08-24", "2023-06-21", "2024-06-19", "2024-12-12"]
 HOUR = 18
@@ -14,7 +14,7 @@ g = load(4)
 import torch
 np, pd, df = g["np"], g["pd"], g["df"]
 loader, _, info = g["make_tensors"](df, g["TEST_START"], g["END"])      # same training days as the first refit
-net = g["MeritOrderNet"](len(g["A_COLS"]), len(g["B_COLS"]), info)
+net = g["MeritOrderNet"](len(g["A_COLS"]), len(g["B_COLS"]), info, **config()[0])
 net.load_state_dict(torch.load(RESULTS / "network_C_first_test_refit.pt")["weights"])
 net.eval()
 xa, xb, phys, _, y_p, m = loader.dataset.tensors

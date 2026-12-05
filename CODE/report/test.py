@@ -1,5 +1,5 @@
 """Test period 1 Jan 2025 - 31 Oct 2026, default configuration, seed 123, epochs chosen on 2024 (as section 12-14
-of training_model.py). The settings were fixed on the validation years before the test was first run.
+of training_model.py), with the configuration selected by tuning.py.
 
     python CODE/report/test.py <job> <months>
 
@@ -10,7 +10,7 @@ Writes RESULTS/test.jsonl and the hourly forecasts RESULTS/test_<job>_<months>.c
 import sys
 import time
 
-from common import RESULTS, append, load
+from common import RESULTS, append, config, load
 
 job, months = sys.argv[1], int(sys.argv[2])
 g = load(1)
@@ -27,10 +27,11 @@ if job == "simple":
     rec["mae"] = {"LEAR": float((out.lear - out[PRICE]).abs().mean()),
                   "Naive": float((out.naive - out[PRICE]).abs().mean())}
 else:
-    no_cf = {"lam": 0.0, "eval_train": False}
-    kw = {"c": dict(train_args={"eval_train": False}),
-          "gen": dict(model_cls=g["GenericTCN"], train_args=no_cf),
-          "lam0": dict(train_args=no_cf)}[job]
+    M, T = config()                                 # selected configuration
+    no_cf = {**T, "lam": 0.0, "eval_train": False}
+    kw = {"c": dict(model_args=M, train_args={**T, "eval_train": False}),
+          "gen": dict(model_cls=g["GenericTCN"], model_args=M["a_args"], train_args=no_cf),
+          "lam0": dict(model_args=M, train_args=no_cf)}[job]
     pred, models, epochs, _ = g["forecast"](df, TS, END, months=months, **kw)
     assert pred.index.equals(test.index)
     rec["epochs"] = int(epochs)

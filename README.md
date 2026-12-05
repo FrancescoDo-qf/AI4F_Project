@@ -127,9 +127,9 @@ window then pauses the run until it is closed.
 
 Sections 12–14 use the test period: run them once, with the final settings.
 
-The default settings (`REFIT_MONTHS = 1`, `N_TRIALS = 1`) are those of the reported results. A full run
-takes about 1–1.5 hours on a laptop CPU, mostly the monthly refits of the model and the benchmarks over the
-three validation years.
+The default settings (`REFIT_MONTHS = 1`, `N_TRIALS = 12`) are those of the reported results. A full run
+takes about 3 hours on a laptop CPU: about 2 hours for the 12 tuning trials, then the monthly refits of the
+model and the benchmarks. With `N_TRIALS = 1` (default configuration only) it takes about 1–1.5 hours.
 
 **Evaluation.** Every forecast uses only data from before the period it forecasts. For each validation
 year *y* = 2022, 2023, 2024:
@@ -161,7 +161,7 @@ the validation years and the test period.
 | `USE_PRICE_LAGS` | Whether Network B also receives the prices of the same hour on D-1, D-2, D-3 and D-7 |
 | `LEVEL` | Level of the supply curve: `"skip"` = training mean + a learned linear term of the Network B inputs (default), `"anchor"` = previous day's average price, `"mean"` = training mean |
 | `REFIT_MONTHS` | Refit frequency in months: 1 (default, used for the reported results), 2, 3 or 12 (yearly), for the model and all benchmarks |
-| `N_TRIALS` | Number of Optuna trials: 1 (default, used for the reported results) evaluates only the default configuration; 10–15 for a search |
+| `N_TRIALS` | Number of Optuna trials (12 = the reported results): trial 0 is the default configuration (dropout 0.1, 32 channels, 32 units, learning rate 1e-3, λ = 1), the others are chosen by the TPE sampler; the best on the validation years is used for everything after section 10. Selected with 12 trials: learning rate 0.0015, λ = 0.43, architecture unchanged (relative MAE 0.504 with seed 123, 0.520 ± 0.016 over three seeds, against 0.521 and 0.527 ± 0.012 for the default). 1 evaluates only the default configuration |
 | `SEED` | Random seed |
 
 **Output:** tables of errors for the validation years and the test period, plots, and the trained model
@@ -174,7 +174,8 @@ with observed wind and solar and Network A against the TSO forecast. Its validat
 seed 123; the report's Table 2 gives the mean of the three seeds, which the script prints as one relative MAE.
 
 The other numbers and figures of the report come from the scripts in `CODE/report/`. They load
-`training_model.py` unchanged and use its functions, data and default settings:
+`training_model.py` unchanged and use its functions, data and default settings, with the configuration
+selected by the hyperparameter search (`RESULTS/tuning.json`, written by `tuning.py`):
 
 | Script | Produces |
 |---|---|
@@ -183,7 +184,8 @@ The other numbers and figures of the report come from the scripts in `CODE/repor
 | `supply_curves.py` | Learned supply curves of the first test refit (Figure 4) |
 | `results.py` | Tables of Sections 6 and 7 (validation, refit frequency, test, RMSE, Diebold–Mariano tests, errors by year, month and hour) and Figures 3–5 |
 | `background.py` | Figure 2 and the numbers of Sections 1 and 2 |
-| `run_all.py [--parallel N]` | All of the above in the right order |
+| `tuning.py [n_trials]` | Hyperparameter search on the validation years (12 trials by default, as in `training_model.py`, then the selected configuration with three seeds); stops before the test. Writes `RESULTS/tuning.json` (selected configuration) and `RESULTS/tuning_trials.csv`. About 2–2.5 hours |
+| `run_all.py [--parallel N]` | All of the above in the right order: first `tuning.py` (skipped if `RESULTS/tuning.json` exists), then the others (about 1 hour with `--parallel 4`) |
 
 ```bash
 python CODE/report/run_all.py --parallel 4

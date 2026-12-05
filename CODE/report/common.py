@@ -1,6 +1,8 @@
 """Shared loader for the report scripts: runs CODE/training_model.py up to its first training cell (settings,
 data, model, loss and training functions, refit schedule, sanity checks) plus the benchmark definitions of
-section 9, without changing the model code. Results go to RESULTS/ in the repository root (not in git)."""
+section 9, without changing the model code. Results go to RESULTS/ in the repository root (not in git).
+The configuration of every run is the one selected by the hyperparameter search (tuning.py, RESULTS/tuning.json),
+as in training_model.py with N_TRIALS = 12."""
 import json
 from pathlib import Path
 
@@ -40,3 +42,15 @@ def append(name, record):
     with open(RESULTS / name, "a") as f:
         f.write(json.dumps(record) + "\n")
     print(json.dumps(record), flush=True)
+
+
+def config():
+    """Model and training arguments of the configuration selected by tuning.py (RESULTS/tuning.json), in the form
+    training_model.py builds them in its objective (section 10): (model_args, train_args)."""
+    path = RESULTS / "tuning.json"
+    if not path.exists():
+        raise SystemExit("RESULTS/tuning.json missing: run CODE/report/tuning.py first")
+    p = json.load(open(path))["selected"]
+    model_args = {"a_args": {"channels": p["channels_a"], "dropout": p["dropout"]},
+                  "b_args": {"hidden": p["hidden_b"], "dropout": p["dropout"]}}
+    return model_args, {"lr": p["lr"], "lam": p["lam"]}

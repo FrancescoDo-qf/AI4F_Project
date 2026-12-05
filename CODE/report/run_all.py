@@ -3,7 +3,8 @@
     python CODE/report/run_all.py            # validation, test, supply curves, results, background
     python CODE/report/run_all.py --parallel 4   # up to 4 jobs at a time (same results, less waiting)
 
-Needs the data in DATA/interim and DATA/processed (README, Option 1). About 3 hours of CPU time in total;
+Needs the data in DATA/interim and DATA/processed (README, Option 1). First the hyperparameter search
+(tuning.py, about 2 hours, skipped if RESULTS/tuning.json exists), then about 3 hours of CPU time;
 with --parallel 4 about 1 hour on a laptop. Logs in RESULTS/logs/. Outputs in RESULTS/ (see results.py).
 """
 import subprocess
@@ -32,6 +33,9 @@ def stage(jobs):
         list(ex.map(lambda j: run(*j), jobs))
 
 
+# 0. hyperparameter search (validation only): selects the configuration all other runs use
+if not (HERE.parents[1] / "RESULTS" / "tuning.json").exists():
+    stage([("tuning.py",)])
 # 1. our model, seed 123, monthly: chooses the epochs that the refit curves reuse
 stage([("validation.py", "c", "1")])
 # 2. everything else is independent

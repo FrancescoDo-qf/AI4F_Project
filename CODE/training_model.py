@@ -992,9 +992,10 @@ print(f"Average relative MAE of C: {rel_c.mean():.3f} "
 # %%
 #_________________________10. HYPERPARAMETER TUNING__________________________
 import optuna
-# 1 = only the default configuration (the enqueued trial below): the setting of the reported results.
-# 10-15 for a search (each trial is one full validation run).
-N_TRIALS = 1
+# 12 trials (the setting of the reported results): trial 0 = the default configuration (enqueued below),
+# then 11 configurations chosen by the TPE sampler. Each trial is one full validation run (about 10 minutes).
+# N_TRIALS = 1 evaluates only the default configuration.
+N_TRIALS = 12
 
 ### Objective function
 # Minimise the average relative MAE, giving equal weight to each validation year.
