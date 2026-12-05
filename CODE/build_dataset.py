@@ -5,8 +5,7 @@ build_dataset.py - AI4F project: from the tidy per-source tables (DATA/interim) 
 
 Outputs in DATA/processed/
   block_a_targets.csv.gz   Block A labels: hourly actual generation and installed capacity (MW) for
-                           onshore wind, offshore wind and PV. Format read by CODE/train_block_a.py
-                           (TARGET_FILE); its GFS_FILE is DATA/interim/gfs_dayD_full_*.csv.gz.
+                           onshore wind, offshore wind and PV (weather: DATA/interim/gfs_dayD_full_*.csv.gz).
   dataset_hourly.csv.gz    one row per delivery hour, delivery days 1 Oct 2018 .. 31 Oct 2026:
                            target price, every model input with its availability lag ALREADY applied,
                            Block A labels, benchmark/evaluation-only columns, and day-level flags
@@ -338,7 +337,7 @@ def main():
     a.to_csv(PROCESSED / "block_a_targets.csv.gz", index=False, compression="gzip")
     pd.DataFrame(COLUMNS).to_csv(PROCESSED / "dataset_columns.csv", index=False)
     note(f"\n-> processed/dataset_hourly.csv.gz: {len(out):,} rows x {out.shape[1]} columns")
-    note(f"-> processed/block_a_targets.csv.gz: {len(a):,} rows (train_block_a.py TARGET_FILE)")
+    note(f"-> processed/block_a_targets.csv.gz: {len(a):,} rows (Network A targets only)")
     note("-> processed/dataset_columns.csv: column dictionary")
     (PROCESSED / "build_report.txt").write_text("\n".join(REPORT) + "\n")
 

@@ -14,6 +14,7 @@ trained together.
 | `CODE/retrieve.py`, `CODE/retrieval/` | Download of every data source and conversion into tidy tables |
 | `CODE/build_dataset.py` | Joins the tables into one model table, each input lagged to the time it is known |
 | `CODE/training_model.py` | Model, benchmarks, tuning, test evaluation and diagnostics |
+| `CODE/report/` | Scripts behind the report's tables and figures that `training_model.py` does not print (see [Reproducing the report](#reproducing-the-report)) |
 | `DATA/` | Data, not stored in the repository (see [Data](#data)) |
 | `.env.example` | Template for the API keys needed to download the data |
 | `requirements.txt` | Python packages and versions |
@@ -165,3 +166,30 @@ the validation years and the test period.
 
 **Output:** tables of errors for the validation years and the test period, plots, and the trained model
 in `DATA/network_C.pt` (the first refit of the test period, trained on all days before 2025).
+
+## Reproducing the report
+
+`training_model.py` prints the main comparison (validation and test), the check over three seeds, the forecasts
+with observed wind and solar and Network A against the TSO forecast. Its validation table shows our model for
+seed 123; the report's Table 2 gives the mean of the three seeds, which the script prints as one relative MAE.
+
+The other numbers and figures of the report come from the scripts in `CODE/report/`. They load
+`training_model.py` unchanged and use its functions, data and default settings:
+
+| Script | Produces |
+|---|---|
+| `validation.py <job> <months>` | Validation 2022–2024 for one model and refit frequency: our model with seeds 123, 1, 2 (`c`, `c_s1`, `c_s2`), generic TCN (`gen`), generic TCN with the linear price level (`gen_skip`), our model without the capacity-factor loss (`lam0`), LEAR (`lear`); learning curves of the refit models (`curves`) |
+| `test.py <job> <months>` | Test period for one model (`c`, `gen`, `lam0`, `simple` = naive and LEAR), with the hourly forecasts |
+| `supply_curves.py` | Learned supply curves of the first test refit (Figure 4) |
+| `results.py` | Tables of Sections 6 and 7 (validation, refit frequency, test, RMSE, Diebold–Mariano tests, errors by year, month and hour) and Figures 3–5 |
+| `background.py` | Figure 2 and the numbers of Sections 1 and 2 |
+| `run_all.py [--parallel N]` | All of the above in the right order |
+
+```bash
+python CODE/report/run_all.py --parallel 4
+```
+
+Outputs go to `RESULTS/` (not in git): result records, hourly forecasts, `RESULTS/figures/` and one log per job
+in `RESULTS/logs/`; `RESULTS/logs/results.log` holds the printed numbers. The test period is evaluated with the
+settings fixed on the validation years.
+

@@ -25,3 +25,6 @@ Thumbs.db
 *.pt
 *.pth
 *.ckpt
+
+# Outputs of CODE/report/ (validation and test runs, figures)
+/RESULTS/
