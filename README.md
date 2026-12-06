@@ -171,7 +171,7 @@ in `DATA/network_C.pt` (the first refit of the test period, trained on all days 
 
 `training_model.py` prints the main comparison (validation and test), the check over three seeds, the forecasts
 with observed wind and solar and Network A against the TSO forecast. Its validation table shows our model for
-seed 123; the report's Table 2 gives the mean of the three seeds, which the script prints as one relative MAE.
+seed 123; the report's Table 4 gives the mean of the three seeds, which the script prints as one relative MAE.
 
 The other numbers and figures of the report come from the scripts in `CODE/report/`. They load
 `training_model.py` unchanged and use its functions, data and default settings, with the configuration
@@ -181,9 +181,9 @@ selected by the hyperparameter search (`RESULTS/tuning.json`, written by `tuning
 |---|---|
 | `validation.py <job> <months>` | Validation 2022–2024 for one model and refit frequency: our model with seeds 123, 1, 2 (`c`, `c_s1`, `c_s2`), generic TCN (`gen`), generic TCN with the linear price level (`gen_skip`), our model without the capacity-factor loss (`lam0`), LEAR (`lear`); learning curves of the refit models (`curves`) |
 | `test.py <job> <months>` | Test period for one model (`c`, `gen`, `lam0`, `simple` = naive and LEAR), with the hourly forecasts |
-| `supply_curves.py` | Learned supply curves of the first test refit (Figure 4) |
-| `results.py` | Tables of Sections 6 and 7 (validation, refit frequency, test, RMSE, Diebold–Mariano tests, errors by year, month and hour) and Figures 3–5 |
-| `background.py` | Figure 2 and the numbers of Sections 1 and 2 |
+| `supply_curves.py` | Learned supply curves of the first test refit (data of Figure 10) |
+| `results.py` | Tables and numbers of Sections 4 and 5 (Tables 2, 4 and 5: refit frequency, validation, test, RMSE, Diebold–Mariano tests, Module A and oracle, errors by year, month and hour) and Figures 5, 10 and 11 |
+| `background.py` | Figure 2 (the report shows its lower panel) and the numbers of Sections 1, 2 and 5.6 |
 | `tuning.py [n_trials]` | Hyperparameter search on the validation years (12 trials by default, as in `training_model.py`, then the selected configuration with three seeds); stops before the test. Writes `RESULTS/tuning.json` (selected configuration) and `RESULTS/tuning_trials.csv`. About 2–2.5 hours |
 | `run_all.py [--parallel N]` | All of the above in the right order: first `tuning.py` (skipped if `RESULTS/tuning.json` exists), then the others (about 1 hour with `--parallel 4`) |
 
