@@ -63,7 +63,8 @@ if LEVEL == "anchor" and not USE_PRICE_LAGS:
 
 # Refit frequency in months: 1, 2, 3 or 12 (= yearly). Each model is trained on all days before its
 # cutoff and forecasts the next REFIT_MONTHS months. Same schedule for C and all benchmarks.
-REFIT_MONTHS = 3
+# 1 (monthly) is the setting of the reported results.
+REFIT_MONTHS = 1
 
 # Physical quantities, never normalised: they build the residual load
 PHYS_COLS = ["load_gw"] + [f"cap_{k}_phys" for k in TECH] + ["anchor"]
@@ -991,7 +992,10 @@ print(f"Average relative MAE of C: {rel_c.mean():.3f} "
 # %%
 #_________________________10. HYPERPARAMETER TUNING__________________________
 import optuna
-N_TRIALS = 12           # 10-15 (time per trial: see the validation runs above)
+# 12 trials (the setting of the reported results): trial 0 = the default configuration (enqueued below),
+# then 11 configurations chosen by the TPE sampler. Each trial is one full validation run (about 10 minutes).
+# N_TRIALS = 1 evaluates only the default configuration.
+N_TRIALS = 12
 
 ### Objective function
 # Minimise the average relative MAE, giving equal weight to each validation year.
@@ -1015,7 +1019,7 @@ def objective(trial):
     trial.set_user_attr("results", res.reset_index().to_dict("records"))
     return (res["price_mae"] / naive_mae).mean()
 
-### Hyperparameter optimisation
+### Hyperparameter optimisations
 # Evaluate the default configuration first to measure the improvement from tuning.
 study = optuna.create_study(sampler=optuna.samplers.TPESampler(seed=SEED))
 study.enqueue_trial({"dropout": 0.1, "channels_a": 32, "hidden_b": 32,
